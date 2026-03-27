@@ -1,0 +1,104 @@
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+
+local WATCH_CSV_URL = "put google sheet here (must be a CSV URL)"
+local DISCORD_WEBHOOK = "put webhook here lol"
+
+local watchlistIDs = {}
+local alreadyAlerted = {}
+
+local function loadWatchList()
+	local success, result = pcall(function()
+		return HttpService:GetAsync(WATCH_CSV_URL, true)
+	end)
+	if success then
+		watchlistIDs = {}
+		local count = 0
+		for line in result:gmatch("[^\r\n]+") do
+			local cols = {}
+			for col in line:gmatch("[^,]+") do
+				table.insert(cols, col)
+			end
+			local id = tonumber(cols[2])
+			if id then
+				watchlistIDs[id] = true
+				count += 1
+			end
+		end
+		print("Watch list loaded: " .. count .. " entries")
+	else
+		warn("Failed to load watch list: " .. tostring(result))
+	end
+end
+
+local function sendDiscordAlert(watchedName, watchedID)
+	local data = HttpService:JSONEncode({
+		embeds = {{
+			title = "Watchlist Player Joined",
+			color = 16711680,
+			description = "[" .. tostring(watchedID) .. "] [" .. watchedName .. "] has joined the game",
+			timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")
+		}}
+	})
+	local success, err = pcall(function()
+		HttpService:PostAsync(DISCORD_WEBHOOK, data, Enum.HttpContentType.ApplicationJson)
+	end)
+	if success then
+		print("Discord alert sent successfully!")
+	else
+		warn("Discord alert failed: " .. tostring(err))
+	end
+end
+
+local function sendDiscordChat(watchedName, watchedID, message)
+	local data = HttpService:JSONEncode({
+		content = "[" .. tostring(watchedID) .. "] [" .. watchedName .. "]: " .. message
+	})
+	pcall(function()
+		HttpService:PostAsync(DISCORD_WEBHOOK, data, Enum.HttpContentType.ApplicationJson)
+	end)
+end
+
+local function setupChatListener(player)
+	player.Chatted:Connect(function(message)
+		if watchlistIDs[player.UserId] then
+			sendDiscordChat(player.Name, player.UserId, message)
+		end
+	end)
+end
+
+loadWatchList()
+
+task.spawn(function()
+	while true do
+		task.wait(60)
+		loadWatchList()
+	end
+end)
+
+Players.PlayerAdded:Connect(function(player)
+	task.wait(1)
+	if watchlistIDs[player.UserId] then
+		if not alreadyAlerted[player.UserId] then
+			alreadyAlerted[player.UserId] = true
+			sendDiscordAlert(player.Name, player.UserId)
+		end
+	end
+	setupChatListener(player)
+end)
+
+-- Catch players who already joined before script loaded
+for _, player in ipairs(Players:GetPlayers()) do
+	task.wait(1)
+	if watchlistIDs[player.UserId] then
+		if not alreadyAlerted[player.UserId] then
+			alreadyAlerted[player.UserId] = true
+			sendDiscordAlert(player.Name, player.UserId)
+		end
+	end
+	setupChatListener(player)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	alreadyAlerted[player.UserId] = nil
+end)
