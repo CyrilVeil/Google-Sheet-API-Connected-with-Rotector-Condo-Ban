@@ -1,0 +1,47 @@
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+
+local SHEET_CSV_URL = "ban csv sheet (the watchlist and ban sheets must be different)"
+
+local bannedIDs = {}
+local banCount = 0
+
+local function loadBanList()
+	local success, result = pcall(function()
+		return HttpService:GetAsync(SHEET_CSV_URL, true)
+	end)
+	if success then
+		bannedIDs = {}
+		banCount = 0
+		for line in result:gmatch("[^\r\n]+") do
+			local cols = {}
+			for col in line:gmatch("[^,]+") do
+				table.insert(cols, col)
+			end
+			local id = tonumber(cols[2])
+			if id then
+				bannedIDs[id] = true
+				banCount += 1
+			end
+		end
+		print("Ban list loaded: " .. banCount .. " entries")
+	else
+		warn("Failed to load ban list: " .. tostring(result))
+	end
+end
+
+loadBanList()
+
+task.spawn(function()
+	while true do
+		task.wait(60)
+		loadBanList()
+	end
+end)
+
+Players.PlayerAdded:Connect(function(player)
+	task.wait(1)
+	if bannedIDs[player.UserId] then
+		player:Kick("ban message here")
+	end
+end)
